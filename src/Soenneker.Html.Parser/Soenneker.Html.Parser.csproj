@@ -47,6 +47,6 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.AngleSharp.Parser" Version="11.0.148" />
-        <PackageReference Include="Soenneker.Html.Client" Version="11.0.1178" />
+        <PackageReference Include="Soenneker.Html.Client" Version="11.0.1179" />
     </ItemGroup>
 </Project>
