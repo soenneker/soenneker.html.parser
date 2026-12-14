@@ -131,12 +131,6 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
             if (src.IsNullOrEmpty())
                 continue;
 
-            if (Uri.TryCreate(src, UriKind.Absolute, out Uri? absoluteUri) && IsHttpUri(absoluteUri))
-            {
-                unique.Add(absoluteUri.ToString());
-                continue;
-            }
-
             if (Uri.TryCreate(baseUri, src, out Uri? resolvedUri) && IsHttpUri(resolvedUri))
                 unique.Add(resolvedUri.ToString());
         }
