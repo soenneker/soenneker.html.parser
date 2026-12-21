@@ -118,6 +118,7 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
 
     private static List<string> GetAllAnchorsFromDocument(IDocument document)
     {
+        string? first = null;
         HashSet<string>? unique = null;
 
         foreach (IElement anchor in document.QuerySelectorAll("a[href]"))
@@ -125,10 +126,10 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
             string? href = anchor.GetAttribute("href");
 
             if (!href.IsNullOrWhiteSpace())
-                (unique ??= new HashSet<string>(StringComparer.Ordinal)).Add(href);
+                AddUnique(ref first, ref unique, href);
         }
 
-        return unique is null ? [] : [.. unique];
+        return unique is not null ? [.. unique] : first is null ? [] : [first];
     }
 
     private static List<string> GetAllUrlsFromImgTagsFromDocument(IDocument document, string baseUriString)
@@ -139,6 +140,7 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         if (!Uri.TryCreate(baseUriString, UriKind.Absolute, out Uri? baseUri))
             return [];
 
+        string? first = null;
         HashSet<string>? unique = null;
 
         string? previousSource = null;
@@ -151,10 +153,20 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
 
             previousSource = src;
             if (Uri.TryCreate(baseUri, src, out Uri? resolvedUri) && IsHttpUri(resolvedUri))
-                (unique ??= new HashSet<string>(StringComparer.Ordinal)).Add(resolvedUri.ToString());
+                AddUnique(ref first, ref unique, resolvedUri.ToString());
         }
 
-        return unique is null ? [] : [.. unique];
+        return unique is not null ? [.. unique] : first is null ? [] : [first];
+    }
+
+    private static void AddUnique(ref string? first, ref HashSet<string>? unique, string value)
+    {
+        if (unique is not null)
+            unique.Add(value);
+        else if (first is null)
+            first = value;
+        else if (first != value)
+            unique = new HashSet<string>(StringComparer.Ordinal) { first, value };
     }
 
     private static bool IsHttpUri(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;

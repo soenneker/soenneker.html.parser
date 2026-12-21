@@ -17,6 +17,20 @@ public class HtmlParserUtilTests : HostedUnitTest
     }
 
     [Test]
+    public async ValueTask Anchors_keep_first_seen_order_and_case()
+    {
+        const string html = "<a href='/one'></a><a href='/one'></a><a href=' '></a>";
+        List<string> single = await _util.GetAllAnchorsFromHtml(html);
+        await Assert.That(single.Count).IsEqualTo(1);
+        await Assert.That(single[0]).IsEqualTo("/one");
+
+        List<string> multiple = await _util.GetAllAnchorsFromHtml(html + "<a href='/ONE'></a><a href='/one'></a>");
+        await Assert.That(multiple.Count).IsEqualTo(2);
+        await Assert.That(multiple[0]).IsEqualTo("/one");
+        await Assert.That(multiple[1]).IsEqualTo("/ONE");
+    }
+
+    [Test]
     public async ValueTask Regex_extraction_keeps_first_seen_order_and_case()
     {
         const string first = "https://example.com/icon.png";
