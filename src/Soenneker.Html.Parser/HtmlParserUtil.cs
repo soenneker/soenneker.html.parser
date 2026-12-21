@@ -61,15 +61,32 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
             return [];
 
         Regex regex = UrlExtractor.ImageUrlRegex();
-        var unique = new HashSet<string>(StringComparer.Ordinal);
+        var matches = regex.EnumerateMatches(content);
+        if (!matches.MoveNext())
+            return [];
 
-        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup = unique.GetAlternateLookup<ReadOnlySpan<char>>();
-        foreach (ValueMatch m in regex.EnumerateMatches(content))
+        ValueMatch first = matches.Current;
+        ReadOnlySpan<char> firstUrl = content.AsSpan(first.Index, first.Length);
+        while (matches.MoveNext())
         {
-            lookup.Add(content.AsSpan(m.Index, m.Length));
+            ValueMatch match = matches.Current;
+            ReadOnlySpan<char> url = content.AsSpan(match.Index, match.Length);
+            if (firstUrl.SequenceEqual(url))
+                continue;
+
+            var unique = new HashSet<string>(StringComparer.Ordinal);
+            var lookup = unique.GetAlternateLookup<ReadOnlySpan<char>>();
+            lookup.Add(firstUrl);
+            lookup.Add(url);
+            while (matches.MoveNext())
+            {
+                match = matches.Current;
+                lookup.Add(content.AsSpan(match.Index, match.Length));
+            }
+            return [.. unique];
         }
 
-        return unique.Count == 0 ? [] : [.. unique];
+        return [firstUrl.ToString()];
     }
 
     public async ValueTask<List<string>> GetAllUrlsFromImgTags(string uri, CancellationToken cancellationToken = default)
@@ -101,17 +118,17 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
 
     private static List<string> GetAllAnchorsFromDocument(IDocument document)
     {
-        var unique = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? unique = null;
 
         foreach (IElement anchor in document.QuerySelectorAll("a[href]"))
         {
             string? href = anchor.GetAttribute("href");
 
             if (!href.IsNullOrWhiteSpace())
-                unique.Add(href);
+                (unique ??= new HashSet<string>(StringComparer.Ordinal)).Add(href);
         }
 
-        return unique.Count == 0 ? [] : [.. unique];
+        return unique is null ? [] : [.. unique];
     }
 
     private static List<string> GetAllUrlsFromImgTagsFromDocument(IDocument document, string baseUriString)
@@ -122,20 +139,22 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         if (!Uri.TryCreate(baseUriString, UriKind.Absolute, out Uri? baseUri))
             return [];
 
-        var unique = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? unique = null;
 
+        string? previousSource = null;
         foreach (IElement image in document.QuerySelectorAll("img[src]"))
         {
             string? src = image.GetAttribute("src");
 
-            if (src.IsNullOrEmpty())
+            if (src.IsNullOrEmpty() || src == previousSource)
                 continue;
 
+            previousSource = src;
             if (Uri.TryCreate(baseUri, src, out Uri? resolvedUri) && IsHttpUri(resolvedUri))
-                unique.Add(resolvedUri.ToString());
+                (unique ??= new HashSet<string>(StringComparer.Ordinal)).Add(resolvedUri.ToString());
         }
 
-        return unique.Count == 0 ? [] : [.. unique];
+        return unique is null ? [] : [.. unique];
     }
 
     private static bool IsHttpUri(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;

@@ -17,15 +17,25 @@ public class HtmlParserUtilTests : HostedUnitTest
     }
 
     [Test]
-    public void Default()
+    public async ValueTask Regex_extraction_keeps_first_seen_order_and_case()
     {
-
+        const string first = "https://example.com/icon.png";
+        const string second = "https://example.com/ICON.png";
+        const string third = "http://example.com/icon.webp";
+        List<string> urls = _util.GetAllImageUrlsViaRegexFromHtml($"{first} {first} {second} {third} {first} {second}");
+        await Assert.That(urls.Count).IsEqualTo(3);
+        await Assert.That(urls[0]).IsEqualTo(first);
+        await Assert.That(urls[1]).IsEqualTo(second);
+        await Assert.That(urls[2]).IsEqualTo(third);
+        await Assert.That(_util.GetAllImageUrlsViaRegexFromHtml($"{first} {first}").Count).IsEqualTo(1);
+        await Assert.That(_util.GetAllImageUrlsViaRegexFromHtml("no images").Count).IsEqualTo(0);
     }
 
     [Test]
     public async ValueTask Image_extraction_resolves_relative_urls_and_ignores_non_http_schemes(CancellationToken cancellationToken)
     {
         const string html = """
+            <img src="/images/logo.png">
             <img src="/images/logo.png">
             <img src="https://cdn.example.com/photo.webp">
             <img src="data:image/png;base64,abc">
