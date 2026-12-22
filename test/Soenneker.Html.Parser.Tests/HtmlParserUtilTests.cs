@@ -80,4 +80,18 @@ public class HtmlParserUtilTests : HostedUnitTest
                 await Assert.That(actual[i]).IsEqualTo(expected[i]);
         }
     }
+
+    [Test]
+    public async ValueTask Extraction_recognizes_legacy_images_and_mixed_case_tags(CancellationToken cancellationToken)
+    {
+        const string html = "<IMAGE src='/legacy'><ImG src='/new'><A href='/link'>link</A>";
+        var urls = await _util.GetAllUrlsFromImgTagsFromHtml(html, "https://example.com/", cancellationToken);
+        await Assert.That(urls.Count).IsEqualTo(2);
+        await Assert.That(urls[0]).IsEqualTo("https://example.com/legacy");
+        await Assert.That(urls[1]).IsEqualTo("https://example.com/new");
+        var links = await _util.GetAllAnchorsFromHtml(html, cancellationToken);
+        await Assert.That(links[0]).IsEqualTo("/link");
+        var missing = await _util.GetAllAnchorsFromHtml("<p>ordinary text</p>", cancellationToken);
+        await Assert.That(missing.Count).IsEqualTo(0);
+    }
 }

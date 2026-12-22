@@ -30,10 +30,8 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
 
     public async ValueTask<List<string>> GetAllAnchors(string uri, CancellationToken cancellationToken = default)
     {
-        IDocument document = await DownloadAndParse(uri, cancellationToken)
-            .NoSync();
-
-        return GetAllAnchorsFromDocument(document);
+        string html = await DownloadHtml(uri, cancellationToken).NoSync();
+        return await GetAllAnchorsFromHtml(html, cancellationToken).NoSync();
     }
 
     public async ValueTask<List<string>> GetAllAnchorsFromHtml(string content, CancellationToken cancellationToken = default)
@@ -41,8 +39,11 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         if (content.IsNullOrEmpty())
             return [];
 
-        IDocument document = await Parse(content, cancellationToken)
-            .NoSync();
+        HtmlParser parser = await _angleSharpParser.Get(cancellationToken).NoSync();
+        if (!cancellationToken.IsCancellationRequested && !content.Contains("<a", StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        IDocument document = await parser.ParseDocumentAsync(content, cancellationToken).NoSync();
 
         return GetAllAnchorsFromDocument(document);
     }
@@ -109,10 +110,8 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
 
     public async ValueTask<List<string>> GetAllUrlsFromImgTags(string uri, CancellationToken cancellationToken = default)
     {
-        IDocument document = await DownloadAndParse(uri, cancellationToken)
-            .NoSync();
-
-        return GetAllUrlsFromImgTagsFromDocument(document, uri);
+        string html = await DownloadHtml(uri, cancellationToken).NoSync();
+        return await GetAllUrlsFromImgTagsFromHtml(html, uri, cancellationToken).NoSync();
     }
 
     public async ValueTask<List<string>> GetAllUrlsFromImgTagsFromHtml(string content, string baseUriString, CancellationToken cancellationToken = default)
@@ -120,18 +119,27 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         if (content.IsNullOrEmpty())
             return [];
 
-        IDocument document = await Parse(content, cancellationToken)
-            .NoSync();
+        HtmlParser parser = await _angleSharpParser.Get(cancellationToken).NoSync();
+        // HTML parsers also treat the legacy <image> spelling as <img>.
+        if (!cancellationToken.IsCancellationRequested && !content.Contains("<im", StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        IDocument document = await parser.ParseDocumentAsync(content, cancellationToken).NoSync();
 
         return GetAllUrlsFromImgTagsFromDocument(document, baseUriString);
     }
 
     public async ValueTask<(List<string> Anchors, List<string> ImageUrls)> GetAnchorsAndImageUrls(string uri, CancellationToken cancellationToken = default)
     {
-        IDocument document = await DownloadAndParse(uri, cancellationToken)
-            .NoSync();
+        string html = await DownloadHtml(uri, cancellationToken).NoSync();
+        HtmlParser parser = await _angleSharpParser.Get(cancellationToken).NoSync();
+        bool anchors = html.Contains("<a", StringComparison.OrdinalIgnoreCase);
+        bool images = html.Contains("<im", StringComparison.OrdinalIgnoreCase);
+        if (!anchors && !images && !cancellationToken.IsCancellationRequested)
+            return ([], []);
 
-        return (GetAllAnchorsFromDocument(document), GetAllUrlsFromImgTagsFromDocument(document, uri));
+        IDocument document = await parser.ParseDocumentAsync(html, cancellationToken).NoSync();
+        return (anchors ? GetAllAnchorsFromDocument(document) : [], images ? GetAllUrlsFromImgTagsFromDocument(document, uri) : []);
     }
 
     private static List<string> GetAllAnchorsFromDocument(IDocument document)
@@ -139,8 +147,9 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         string? first = null;
         HashSet<string>? unique = null;
 
-        foreach (IElement anchor in document.QuerySelectorAll("a[href]"))
+        for (IElement? anchor = document.DocumentElement; anchor != null; anchor = NextElement(anchor))
         {
+            if (anchor.LocalName != "a") continue;
             string? href = anchor.GetAttribute("href");
 
             if (!href.IsNullOrWhiteSpace())
@@ -162,8 +171,9 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         HashSet<string>? unique = null;
 
         string? previousSource = null;
-        foreach (IElement image in document.QuerySelectorAll("img[src]"))
+        for (IElement? image = document.DocumentElement; image != null; image = NextElement(image))
         {
+            if (image.LocalName != "img") continue;
             string? src = image.GetAttribute("src");
 
             if (src.IsNullOrEmpty() || src == previousSource)
@@ -175,6 +185,22 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
         }
 
         return unique is not null ? [.. unique] : first is null ? [] : [first];
+    }
+
+    // Walk in document order without allocating a selector result collection or a recursion stack.
+    private static IElement? NextElement(IElement element)
+    {
+        if (element.FirstElementChild is { } child)
+            return child;
+
+        while (true)
+        {
+            if (element.NextElementSibling is { } sibling)
+                return sibling;
+            if (element.ParentElement is not { } parent)
+                return null;
+            element = parent;
+        }
     }
 
     private static void AddUnique(ref string? first, ref HashSet<string>? unique, string value)
