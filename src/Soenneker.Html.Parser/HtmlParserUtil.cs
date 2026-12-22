@@ -66,27 +66,45 @@ public sealed class HtmlParserUtil : IHtmlParserUtil
             return [];
 
         ValueMatch first = matches.Current;
-        ReadOnlySpan<char> firstUrl = content.AsSpan(first.Index, first.Length);
+        // Compare slices directly until a fifth distinct URL warrants a hash table.
+        Span<(int Start, int Length)> small = stackalloc (int, int)[4];
+        small[0] = (first.Index, first.Length);
+        int count = 1;
         while (matches.MoveNext())
         {
             ValueMatch match = matches.Current;
             ReadOnlySpan<char> url = content.AsSpan(match.Index, match.Length);
-            if (firstUrl.SequenceEqual(url))
+            int i = 0;
+            while (i < count && !url.SequenceEqual(content.AsSpan(small[i].Start, small[i].Length)))
+                i++;
+
+            if (i < count)
                 continue;
 
-            var unique = new HashSet<string>(StringComparer.Ordinal);
+            if (count < small.Length)
+            {
+                small[count++] = (match.Index, match.Length);
+                continue;
+            }
+
+            var unique = new HashSet<string>(7, StringComparer.Ordinal);
             var lookup = unique.GetAlternateLookup<ReadOnlySpan<char>>();
-            lookup.Add(firstUrl);
+            foreach ((int start, int length) in small)
+                lookup.Add(content.AsSpan(start, length));
             lookup.Add(url);
             while (matches.MoveNext())
             {
                 match = matches.Current;
                 lookup.Add(content.AsSpan(match.Index, match.Length));
             }
+
             return [.. unique];
         }
 
-        return [firstUrl.ToString()];
+        var result = new List<string>(count);
+        for (int i = 0; i < count; i++)
+            result.Add(content.Substring(small[i].Start, small[i].Length));
+        return result;
     }
 
     public async ValueTask<List<string>> GetAllUrlsFromImgTags(string uri, CancellationToken cancellationToken = default)

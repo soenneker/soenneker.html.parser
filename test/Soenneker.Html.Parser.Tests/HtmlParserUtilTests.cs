@@ -63,4 +63,21 @@ public class HtmlParserUtilTests : HostedUnitTest
             "https://cdn.example.com/photo.webp"
         ]);
     }
+
+    [Test]
+    public async ValueTask Regex_extraction_keeps_order_across_the_small_set_boundary()
+    {
+        for (int count = 4; count <= 5; count++)
+        {
+            var expected = new List<string>();
+            for (int i = 0; i < count; i++)
+                expected.Add($"https://example.com/{i}.png");
+
+            string input = string.Join(" ", expected);
+            List<string> actual = _util.GetAllImageUrlsViaRegexFromHtml($"{input} {input}");
+            await Assert.That(actual.Count).IsEqualTo(count);
+            for (int i = 0; i < count; i++)
+                await Assert.That(actual[i]).IsEqualTo(expected[i]);
+        }
+    }
 }
